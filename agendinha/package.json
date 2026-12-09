@@ -1,0 +1,15 @@
+{
+  "name": "agendinha",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agenda de atendimento para pequenos negócios: serviços, horários livres e agendamentos",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "license": "MIT"
+}

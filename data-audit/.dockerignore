@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+reports/
+build/
+dist/
+.worktrees/
+Dockerfile
+.dockerignore

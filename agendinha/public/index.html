@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agendinha</title>
+<style>
+  :root { --bg:#fbf6f0; --card:#fff; --ink:#2a2118; --muted:#7b6a58; --accent:#b4572b; --line:#eadfd2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1510; --card:#262019; --ink:#f2e9de; --muted:#b09d88; --accent:#f08a55; --line:#3a2f25; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; display:grid; gap:14px; }
+  h1 { font-size:1.4rem; margin:8px 0 0; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  h2 { font-size:1rem; margin:0 0 10px; }
+  form { display:flex; flex-wrap:wrap; gap:8px; }
+  input, select, button { font:inherit; padding:9px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  input, select { flex:1 1 150px; min-width:0; }
+  button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
+  .slots { display:flex; flex-wrap:wrap; gap:8px; }
+  .slots button { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .slots button.sel { background:var(--accent); color:#fff; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .msg { min-height:1.2em; font-size:.9rem; color:var(--muted); }
+  li { padding:6px 0; border-top:1px solid var(--line); list-style:none; }
+  ul { padding:0; margin:0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agendinha</h1>
+
+  <section>
+    <h2>1. Escolha o serviço e o dia</h2>
+    <form id="busca">
+      <select id="servico" required></select>
+      <input type="date" id="data" required>
+    </form>
+    <p class="muted" id="horas-msg"></p>
+    <div class="slots" id="horas"></div>
+  </section>
+
+  <section>
+    <h2>2. Seus dados</h2>
+    <form id="agendar">
+      <input name="cliente" placeholder="Seu nome" required>
+      <input name="telefone" placeholder="Telefone" required>
+      <button type="submit">Agendar</button>
+    </form>
+    <p class="msg" id="msg"></p>
+  </section>
+
+  <section>
+    <h2>Agendamentos do dia <span class="muted" style="font-size:.85rem">(área do administrador)</span></h2>
+    <form id="admin-form" class="row" style="display:flex;gap:8px;margin-bottom:8px">
+      <input type="password" name="token" placeholder="token de administrador" autocomplete="off" style="flex:1">
+      <button type="submit" class="ghost">entrar</button>
+    </form>
+    <p class="msg" id="admin-msg"></p>
+    <ul id="dia"></ul>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let hora = null;
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.erro || 'erro');
+  return d;
+}
+
+// Token de administrador só fica na aba (sessionStorage), nunca no código da página.
+function tokenAdmin() {
+  try { return sessionStorage.getItem('agendinha-admin') || ''; } catch { return ''; }
+}
+function cabecalhoAdmin() {
+  return { Authorization: 'Bearer ' + tokenAdmin() };
+}
+
+async function carregarServicos() {
+  const s = await api('/api/servicos');
+  $('#servico').innerHTML = s.map(x => `<option value="${x.id}">${esc(x.nome)} (${x.duracao} min)</option>`).join('')
+    || '<option value="">nenhum serviço cadastrado</option>';
+}
+
+async function carregarHoras() {
+  hora = null;
+  const servico = $('#servico').value, data = $('#data').value;
+  if (!servico || !data) return;
+  try {
+    const livres = await api(`/api/horarios?servico=${servico}&data=${data}`);
+    $('#horas-msg').textContent = livres.length ? 'Horários livres:' : 'Sem horários livres neste dia.';
+    $('#horas').innerHTML = livres.map(h => `<button type="button" data-h="${h}">${h}</button>`).join('');
+  } catch (e) { $('#horas-msg').textContent = e.message; }
+  await carregarDia();
+}
+
+async function carregarDia() {
+  const data = $('#data').value;
+  if (!data) return;
+  if (!tokenAdmin()) {
+    $('#dia').innerHTML = '<li class="muted">Informe o token de administrador para ver a agenda.</li>';
+    return;
+  }
+  try {
+    const itens = await api(`/api/agendamentos?data=${data}`, { headers: cabecalhoAdmin() });
+    $('#dia').innerHTML = itens.map(a => `<li><strong>${a.hora}–${a.fim}</strong> ${esc(a.cliente)} · ${esc(a.servico)} · ${esc(a.telefone)}
+      <button data-cancelar="${a.id}" class="ghost">cancelar</button></li>`).join('') || '<li class="muted">Nenhum agendamento.</li>';
+  } catch (e) {
+    try { sessionStorage.removeItem('agendinha-admin'); } catch {}
+    $('#admin-msg').textContent = e.message;
+    $('#dia').innerHTML = '';
+  }
+}
+
+$('#admin-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const token = e.target.token.value.trim();
+  try { sessionStorage.setItem('agendinha-admin', token); } catch {}
+  e.target.token.value = '';
+  $('#admin-msg').textContent = '';
+  carregarDia();
+});
+
+$('#data').value = new Date().toISOString().slice(0, 10);
+$('#servico').addEventListener('change', carregarHoras);
+$('#data').addEventListener('change', carregarHoras);
+
+$('#horas').addEventListener('click', e => {
+  const b = e.target.closest('button[data-h]');
+  if (!b) return;
+  hora = b.dataset.h;
+  document.querySelectorAll('#horas button').forEach(x => x.classList.toggle('sel', x === b));
+});
+
+$('#agendar').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!hora) { $('#msg').textContent = 'Escolha um horário.'; return; }
+  const f = Object.fromEntries(new FormData(e.target));
+  try {
+    const r = await api('/api/agendamentos', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ servico_id: $('#servico').value, data: $('#data').value, hora, ...f }) });
+    $('#msg').textContent = `Agendado: ${r.hora} às ${r.fim}. Código para cancelar: ${r.codigo} (guarde este código).`;
+    e.target.reset();
+    carregarHoras();
+  } catch (err) { $('#msg').textContent = err.message; }
+});
+
+$('#dia').addEventListener('click', async e => {
+  const id = e.target.dataset.cancelar;
+  if (!id || !confirm('Cancelar este agendamento?')) return;
+  try {
+    await api(`/api/agendamentos/${id}/cancelar`, { method: 'POST', headers: cabecalhoAdmin() });
+  } catch (err) { $('#admin-msg').textContent = err.message; return; }
+  carregarDia(); carregarHoras();
+});
+
+carregarServicos().then(carregarHoras).catch(e => $('#msg').textContent = e.message);
+</script>
+</body>
+</html>
